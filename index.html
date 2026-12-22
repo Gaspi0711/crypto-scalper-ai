@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crypto Scalper AI</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141c2f;--muted:#9ba8bf;--line:#26334c;--green:#29d391;--red:#ff667a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf3ff;font:15px system-ui,Arial}
+header{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}small,.muted{color:var(--muted)}main{max-width:1100px;margin:auto;padding:16px;display:grid;gap:14px}
+.toolbar,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,button{background:#202c44;color:white;border:1px solid #354461;padding:10px 12px;border-radius:9px;font:inherit}
+button{background:#315eea;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.5}
+#chart{height:390px;width:100%}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.metric{background:var(--panel);border:1px solid var(--line);padding:14px;border-radius:12px;min-width:0}
+.metric b{display:block;font-size:19px;margin-top:7px;overflow-wrap:anywhere}
+.signal{font-size:24px;font-weight:800}.buy{color:var(--green)}.sell{color:var(--red)}.wait{color:#ffd36b}
+.note{font-size:12px;color:var(--muted);line-height:1.5}.status{margin-left:auto;color:var(--muted);font-size:13px}
+@media(max-width:650px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}#chart{height:310px}header{align-items:flex-start}}
+</style></head>
+<body>
+<header><div><h1>⚡ Crypto Scalper AI</h1><small>Binance USDⓈ-M Futures · Panel de análisis</small></div><div class="muted">Solo señales · Sin ejecución automática</div></header>
+<main>
+<section class="toolbar">
+<label>Par <select id="symbol"><option value="BTCUSDT">BTC/USDT</option><option value="ETHUSDT">ETH/USDT</option><option value="SOLUSDT">SOL/USDT</option></select></label>
+<label>Temporalidad <select id="interval"><option>1m</option><option>3m</option><option selected>5m</option><option>15m</option></select></label>
+<button id="refresh">Actualizar</button><span class="status" id="status">Conectando…</span>
+</section>
+<section class="panel"><div id="chart"></div></section>
+<section class="grid">
+<div class="metric"><span class="muted">Precio</span><b id="price">--</b></div>
+<div class="metric"><span class="muted">Señal</span><b class="signal wait" id="signal">--</b></div>
+<div class="metric"><span class="muted">RSI (14)</span><b id="rsi">--</b></div>
+<div class="metric"><span class="muted">Puntuación técnica</span><b id="score">--</b></div>
+<div class="metric"><span class="muted">EMA 9</span><b id="ema9">--</b></div>
+<div class="metric"><span class="muted">EMA 20</span><b id="ema20">--</b></div>
+<div class="metric"><span class="muted">EMA 50</span><b id="ema50">--</b></div>
+<div class="metric"><span class="muted">MACD / señal</span><b id="macd">--</b></div>
+</section>
+<section class="panel"><b>Niveles orientativos</b><div class="grid" style="margin-top:12px">
+<div><small class="muted">Stop compra</small><b id="sl">--</b></div><div><small class="muted">Objetivo compra</small><b id="tp">--</b></div>
+<div><small class="muted">Stop venta</small><b id="ss">--</b></div><div><small class="muted">Objetivo venta</small><b id="ts">--</b></div>
+</div></section>
+<section class="panel note"><b>Advertencia:</b> herramienta experimental y educativa. Las señales no garantizan resultados ni constituyen asesoramiento financiero. Los niveles son estimaciones simplificadas, no órdenes recomendadas. Los futuros y el apalancamiento pueden causar pérdidas rápidas, incluso superiores a lo esperado. Prueba primero en simulación.</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let chart,candles,ema9Series,ema20Series,ema50Series;
+function initChart(){if(chart)return;chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#141c2f'},textColor:'#c6d2e6'},grid:{vertLines:{color:'#26334c'},horzLines:{color:'#26334c'}},rightPriceScale:{borderColor:'#354461'},timeScale:{borderColor:'#354461',timeVisible:true,secondsVisible:false}});candles=chart.addCandlestickSeries({upColor:'#29d391',downColor:'#ff667a',borderUpColor:'#29d391',borderDownColor:'#ff667a',wickUpColor:'#29d391',wickDownColor:'#ff667a'});ema9Series=chart.addLineSeries({color:'#f5c451',lineWidth:1});ema20Series=chart.addLineSeries({color:'#5aa9ff',lineWidth:1});ema50Series=chart.addLineSeries({color:'#c18aff',lineWidth:1});new ResizeObserver(()=>chart.applyOptions({width:$('chart').clientWidth})).observe($('chart'));}
+function ema(values,n){let a=2/(n+1),out=[];values.forEach((v,i)=>out.push(i?v*a+out[i-1]*(1-a):v));return out}
+function fmt(v){return Number(v).toLocaleString('es-ES',{maximumFractionDigits:4})}
+async function load(){const btn=$('refresh');btn.disabled=true;$('status').textContent='Cargando datos…';try{let q=new URLSearchParams({symbol:$('symbol').value,interval:$('interval').value});let r=await fetch('/api/market?'+q);let d=await r.json();if(!r.ok)throw Error(d.detail||'Error del servidor');initChart();candles.setData(d.candles);let closes=d.candles.map(x=>x.close),times=d.candles.map(x=>x.time);ema9Series.setData(ema(closes,9).map((v,i)=>({time:times[i],value:v})));ema20Series.setData(ema(closes,20).map((v,i)=>({time:times[i],value:v})));ema50Series.setData(ema(closes,50).map((v,i)=>({time:times[i],value:v})));chart.timeScale().fitContent();
+$('price').textContent=fmt(d.price);$('signal').textContent=d.signal;$('signal').className='signal '+(d.signal==='COMPRA'?'buy':d.signal==='VENTA'?'sell':'wait');$('rsi').textContent=fmt(d.indicators.rsi);$('score').textContent=d.score+'/4';$('ema9').textContent=fmt(d.indicators.ema9);$('ema20').textContent=fmt(d.indicators.ema20);$('ema50').textContent=fmt(d.indicators.ema50);$('macd').textContent=fmt(d.indicators.macd)+' / '+fmt(d.indicators.macdSignal);$('sl').textContent=fmt(d.risk.stopLong);$('tp').textContent=fmt(d.risk.targetLong);$('ss').textContent=fmt(d.risk.stopShort);$('ts').textContent=fmt(d.risk.targetShort);$('status').textContent='Actualizado '+new Date().toLocaleTimeString('es-ES');}
+catch(e){$('status').textContent='Error: '+e.message;}finally{btn.disabled=false}}
+$('refresh').addEventListener('click',load);$('symbol').addEventListener('change',load);$('interval').addEventListener('change',load);load();setInterval(load,30000);
+</script></body></html>
